@@ -720,21 +720,51 @@ _label_attributes_adapter: TypeAdapter[Optional[LabelAttributes]] = TypeAdapter(
 class CustomInterfaceAttributes(RootModel[Dict[str, Any]]):
     """The sample attributes or the label of a ``custom-interface`` dataset: a document in your viewer's own format.
 
-    Segments stores the document and returns it unchanged. Wrap a document in this class to send it with
-    :meth:`~segments.client.SegmentsClient.add_sample` or :meth:`~segments.client.SegmentsClient.add_label`, which
-    otherwise validate attributes against the Segments sample and label types. Read the document with ``.root``.
+    Segments stores the document and returns it unchanged. The document itself is the plain dict in ``.root``.
 
-    A top-level ``assets`` map (``{name: {"url": ...}}``) in the sample attributes is the one key Segments reads: when
-    the sample opens for labeling, every URL there gets a ``signed_url`` next to it.
+    **Sending.** Wrap the document to send it with :meth:`~segments.client.SegmentsClient.add_sample`,
+    :meth:`~segments.client.SegmentsClient.add_samples`, :meth:`~segments.client.SegmentsClient.update_sample`,
+    :meth:`~segments.client.SegmentsClient.add_label` or :meth:`~segments.client.SegmentsClient.update_label`. These
+    methods validate a plain dict against the Segments sample and label types: an unwrapped document is refused with a
+    :exc:`~segments.exceptions.ValidationError`, or, if it happens to match a Segments type, sent without the keys
+    that type does not have. The resource API (:meth:`segments.resource_api.Dataset.add_sample`,
+    :meth:`segments.resource_api.Sample.add_label`, ...) knows the dataset's task type and takes plain dicts.
+
+    **Reading.** :meth:`~segments.client.SegmentsClient.get_sample` and
+    :meth:`~segments.client.SegmentsClient.get_label` return the attributes of a custom-interface sample or label as
+    this class. Edit ``.root`` in place and send the same object back: it stays wrapped, so it is sent unchanged.
+
+    **Getting the dict.** Use ``.root`` (or ``model_dump()`` for a copy). ``dict(attributes)`` returns
+    ``{'root': {...}}``, not the document, and ``json.dumps(attributes)`` raises: dump ``attributes.root`` or call
+    ``attributes.model_dump_json()``.
+
+    **Assets.** A top-level ``assets`` map (``{name: {"url": ...}}``) in the sample attributes is the one key Segments
+    reads: when the sample opens for labeling, every URL there gets a ``signed_url`` next to it.
 
     .. code-block:: python
 
-        attributes = CustomInterfaceAttributes({
+        import json
+
+        from segments.typing import CustomInterfaceAttributes
+
+        # Upload a sample: wrap the document your viewer reads
+        scene = {
             'scene': {'id': 'scene-1'},
             'assets': {'crops.bin': {'url': 'https://example.com/crops.bin'}},
-        })
-        sample = client.add_sample('jane/scenes', 'scene-1', attributes)
-        print(sample.attributes.root['scene'])
+        }
+        sample = client.add_sample('jane/scenes', 'scene-1', CustomInterfaceAttributes(scene))
+
+        # Read a label: the document is in .root
+        label = client.get_label(sample.uuid)
+        document = label.attributes.root
+
+        # Edit it in place and send it back unchanged
+        document['reviewed'] = True
+        client.update_label(sample.uuid, 'ground-truth', label.attributes)
+
+        # A document from elsewhere (a file, a new dict) is wrapped again before sending
+        with open('label.json') as f:
+            client.update_label(sample.uuid, 'ground-truth', CustomInterfaceAttributes(json.load(f)))
     """
 
 

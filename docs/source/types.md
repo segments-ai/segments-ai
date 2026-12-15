@@ -94,7 +94,13 @@ Please visit our [docs](https://docs.segments.ai/) for more information on Segme
 
 ### Custom-interface sample and label
 
-The sample attributes and the labels of a `custom-interface` dataset are documents in the format of your own viewer.
+The sample attributes and the labels of a `custom-interface` dataset are documents in the format of your own viewer, which Segments stores and returns unchanged. The client represents them as `CustomInterfaceAttributes`, a wrapper whose `.root` is the document:
+
+- wrap a document in `CustomInterfaceAttributes(...)` to send it with `add_sample`, `add_samples`, `update_sample`, `add_label` or `update_label` (the resource API takes plain dicts);
+- `get_sample` and `get_label` return it wrapped: read and edit `.root`, then send the same object back;
+- use `.root` to get the dict, not `dict(attributes)` (which returns `{'root': ...}`).
+
+Set the viewer when creating the dataset: `client.add_dataset(name, task_type='custom-interface', task_attributes={'custom_interface': {'url': ...}})`. Releases are not available for these datasets: read the labels with `get_label`.
 
 ```{eval-rst}
 .. autopydantic_model:: segments.typing.CustomInterfaceAttributes

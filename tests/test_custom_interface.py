@@ -268,6 +268,16 @@ def test_a_label_read_back_can_be_sent_again_unchanged() -> None:
     assert client.requests[0]["data"]["attributes"] == DOCUMENT
 
 
+def test_a_label_edited_in_place_is_sent_with_the_edit() -> None:
+    client = RecordingClient()
+    label = Label.model_validate(label_response("custom-interface", DOCUMENT))
+
+    label.attributes.root["reviewed"] = True
+    client.update_label("u", "ground-truth", label.attributes)
+
+    assert client.requests[0]["data"]["attributes"] == {**DOCUMENT, "reviewed": True}
+
+
 def test_add_sample_still_refuses_an_unwrapped_document_before_sending() -> None:
     client = RecordingClient()
 
