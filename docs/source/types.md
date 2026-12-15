@@ -92,6 +92,14 @@ Please visit our [docs](https://docs.segments.ai/) for more information on Segme
 .. autopydantic_model:: segments.typing.MultiSensorImageSequenceSampleAttributes
 ```
 
+### Custom-interface sample and label
+
+The sample attributes and the labels of a `custom-interface` dataset are documents in the format of your own viewer.
+
+```{eval-rst}
+.. autopydantic_model:: segments.typing.CustomInterfaceAttributes
+```
+
 ## Labels
 
 ```{eval-rst}
@@ -380,6 +388,10 @@ These types are used for defining task attributes.
 
 ```{eval-rst}
 .. autopydantic_model:: segments.typing.TaskAttributes
+```
+
+```{eval-rst}
+.. autopydantic_model:: segments.typing.CustomInterfaceSettings
 ```
 
 

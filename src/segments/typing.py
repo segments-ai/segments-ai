@@ -6,7 +6,7 @@ from typing import Annotated, Any, Dict, List, Optional, Tuple, Union
 
 import pydantic
 from pydantic import BaseModel as PydanticBaseModel
-from pydantic import ConfigDict, field_validator
+from pydantic import ConfigDict, RootModel, TypeAdapter, ValidationInfo, ValidatorFunctionWrapHandler, field_validator
 from segments.exceptions import ValidationError
 from typing_extensions import Literal, TypedDict
 
@@ -87,6 +87,8 @@ class TaskType(str, Enum):
     MULTISENSOR_SEQUENCE = (
         "multisensor-sequence"  # combination of pointcloud-cuboid-sequence and image-vector-sequence
     )
+    # labeled in a viewer of your own; samples and labels are documents in its format (CustomInterfaceAttributes)
+    CUSTOM_INTERFACE = "custom-interface"
     EMPTY = ""
 
 
@@ -712,6 +714,28 @@ LabelAttributes = Union[
     PointcloudSequenceSegmentationLabelAttributes,
     MultiSensorLabelAttributes,
 ]
+_label_attributes_adapter: TypeAdapter[Optional[LabelAttributes]] = TypeAdapter(Optional[LabelAttributes])
+
+
+class CustomInterfaceAttributes(RootModel[Dict[str, Any]]):
+    """The sample attributes or the label of a ``custom-interface`` dataset: a document in your viewer's own format.
+
+    Segments stores the document and returns it unchanged. Wrap a document in this class to send it with
+    :meth:`~segments.client.SegmentsClient.add_sample` or :meth:`~segments.client.SegmentsClient.add_label`, which
+    otherwise validate attributes against the Segments sample and label types. Read the document with ``.root``.
+
+    A top-level ``assets`` map (``{name: {"url": ...}}``) in the sample attributes is the one key Segments reads: when
+    the sample opens for labeling, every URL there gets a ``signed_url`` next to it.
+
+    .. code-block:: python
+
+        attributes = CustomInterfaceAttributes({
+            'scene': {'id': 'scene-1'},
+            'assets': {'crops.bin': {'url': 'https://example.com/crops.bin'}},
+        })
+        sample = client.add_sample('jane/scenes', 'scene-1', attributes)
+        print(sample.attributes.root['scene'])
+    """
 
 
 class Label(BaseModel):
@@ -719,7 +743,7 @@ class Label(BaseModel):
     label_type: TaskType
     label_status: LabelStatus
     labelset: str
-    attributes: Optional[LabelAttributes] = None
+    attributes: Optional[Union[LabelAttributes, CustomInterfaceAttributes]] = None
     created_at: str
     created_by: str
     updated_at: str
@@ -728,6 +752,19 @@ class Label(BaseModel):
     rating: Optional[float] = None
     reviewed_at: Optional[str] = None
     reviewed_by: Optional[str] = None
+
+    @field_validator("attributes", mode="wrap")
+    @classmethod
+    def check_attributes_of_label_type(
+        cls, attributes: Any, handler: ValidatorFunctionWrapHandler, info: ValidationInfo
+    ) -> Any:
+        # The label type decides: a custom-interface document that happens to look like a Segments label must not be
+        # parsed as one, which would drop its unknown keys
+        if info.data.get("label_type") == TaskType.CUSTOM_INTERFACE:
+            return None if attributes is None else CustomInterfaceAttributes.model_validate(attributes)
+        if isinstance(attributes, CustomInterfaceAttributes):
+            raise ValueError(f"CustomInterfaceAttributes are only valid for a {TaskType.CUSTOM_INTERFACE.value} label")
+        return _label_attributes_adapter.validate_python(attributes)
 
 
 class LabelSummary(BaseModel):
@@ -904,12 +941,16 @@ SampleAttributes = Union[
     PointcloudSequenceSampleAttributes,
     MultiSensorSampleAttributes,
 ]
+_sample_attributes_adapter: TypeAdapter[Optional[SampleAttributes]] = TypeAdapter(Optional[SampleAttributes])
 
 
 class Sample(BaseModel):
     uuid: str
     name: str
-    attributes: Optional[SampleAttributes] = None
+    # The task type of the sample's dataset, sent with the attributes. Declared before them: it decides how they are
+    # read. A plain string, so a task type this SDK version does not know yet leaves the sample readable.
+    task_type: Optional[str] = None
+    attributes: Optional[Union[SampleAttributes, CustomInterfaceAttributes]] = None
     metadata: Dict[str, Any]
     created_at: str
     created_by: str
@@ -920,6 +961,31 @@ class Sample(BaseModel):
     label: Optional[Union[Label, LabelSummary]] = None
     issues: Optional[List[Issue]] = None
     dataset_full_name: Optional[str] = None
+
+    @field_validator("attributes", mode="wrap")
+    @classmethod
+    def check_attributes_of_task_type(
+        cls, attributes: Any, handler: ValidatorFunctionWrapHandler, info: ValidationInfo
+    ) -> Any:
+        task_type = info.data.get("task_type")
+        if task_type == TaskType.CUSTOM_INTERFACE:
+            return None if attributes is None else CustomInterfaceAttributes.model_validate(attributes)
+        if task_type is not None:
+            if isinstance(attributes, CustomInterfaceAttributes):
+                raise ValueError(
+                    f"CustomInterfaceAttributes are only valid for a {TaskType.CUSTOM_INTERFACE.value} sample"
+                )
+            return _sample_attributes_adapter.validate_python(attributes)
+        # Without a task type (a response from an API version that does not send it, or a Sample built in code),
+        # attributes that match no Segments sample type are taken as a custom-interface document
+        if isinstance(attributes, CustomInterfaceAttributes):
+            return attributes
+        try:
+            return _sample_attributes_adapter.validate_python(attributes)
+        except pydantic.ValidationError:
+            if isinstance(attributes, dict):
+                return CustomInterfaceAttributes(attributes)
+            raise
 
 
 ########################
@@ -1158,6 +1224,17 @@ WarningRule = Annotated[
 """
 
 
+class CustomInterfaceSettings(BaseModel):
+    """The viewer of a ``custom-interface`` dataset.
+
+    ``url`` is either a viewer hosted by Segments or an ``https`` address of your own. Without it, the label page
+    shows that the dataset has no custom interface configured.
+    """
+
+    url: Optional[str] = None
+    model_config = ConfigDict(extra="allow")
+
+
 class TaskAttributes(BaseModel):
     format_version: Optional[FormatVersion] = None
     taxonomy_version: Optional[str] = None
@@ -1165,6 +1242,7 @@ class TaskAttributes(BaseModel):
     image_attributes: Optional[List[TaskAttribute]] = None
     model_config = ConfigDict(extra="allow")
     warning_rules: Optional[List[WarningRule]] = None
+    custom_interface: Optional[CustomInterfaceSettings] = None
 
 
 class Owner(BaseModel):

@@ -42,6 +42,7 @@ from segments.exceptions import (
 from segments.typing import (
     AWSFields,
     Category,
+    CustomInterfaceAttributes,
     DeleteSamplesResponse,
     File,
     IssueAnchor,
@@ -71,9 +72,33 @@ T = TypeVar("T")
 VERSION = __version__
 
 
+SAMPLE_TYPES_URL = "https://docs.segments.ai/reference/sample-and-label-types/sample-types"
+LABEL_TYPES_URL = "https://docs.segments.ai/reference/sample-and-label-types/label-types"
+
+
 ####################
 # Helper functions #
 ####################
+def _serialize_attributes(attributes: Any, attributes_type: Any, kind: str, docs_url: str) -> Dict[str, Any]:
+    """The request payload of attributes: a custom-interface document as is, Segments attributes validated.
+
+    Raises:
+        :exc:`~segments.exceptions.ValidationError`: If the attributes are not valid ``attributes_type`` attributes.
+    """
+    if isinstance(attributes, CustomInterfaceAttributes):
+        return attributes.root
+    if isinstance(attributes, get_args(attributes_type)):
+        return attributes.model_dump(mode="json", exclude_unset=True)
+    try:
+        return TypeAdapter(attributes_type).validate_python(attributes).model_dump(mode="json", exclude_unset=True)
+    except pydantic.ValidationError as e:
+        logger.error(
+            f"Did you use the right {kind} attributes? Please refer to the online documentation: {docs_url}. "
+            "For a custom-interface dataset, wrap the attributes in segments.typing.CustomInterfaceAttributes.",
+        )
+        raise ValidationError(message=str(e), cause=e)
+
+
 # Error handling: https://stackoverflow.com/questions/16511337/correct-way-to-try-except-using-python-requests-module
 def handle_exceptions(f: Callable[..., requests.Response]) -> Callable[..., requests.Response]:
     """Catch exceptions and throw Segments exceptions.
@@ -481,7 +506,7 @@ class SegmentsClient:
         Args:
             name: The dataset name. Example: ``flowers``.
             description: The dataset description. Defaults to ``''``.
-            task_type: The dataset's task type. Defaults to ``segmentation-bitmap``.
+            task_type: The dataset's task type. Defaults to ``segmentation-bitmap``. A ``custom-interface`` dataset is labeled in a viewer of your own, set in ``task_attributes={'custom_interface': {'url': ...}}``; its sample attributes and labels are :class:`~segments.typing.CustomInterfaceAttributes`.
             task_attributes: The dataset's task attributes. Please refer to the `online documentation <https://docs.segments.ai/reference/categories-and-task-attributes#object-attribute-format>`__. Defaults to ``{'format_version': '0.1', 'categories': [{'id': 1, 'name': 'object'}]}``.
             category: The dataset category. Defaults to ``other``.
             public: The dataset visibility. Defaults to :obj:`False`.
@@ -1077,7 +1102,7 @@ class SegmentsClient:
         self,
         dataset_identifier: str,
         name: str,
-        attributes: Union[Dict[str, Any], SampleAttributes],
+        attributes: Union[Dict[str, Any], SampleAttributes, CustomInterfaceAttributes],
         metadata: Optional[Dict[str, Any]] = None,
         priority: float = 0,
         assigned_labeler: Optional[str] = None,
@@ -1114,7 +1139,7 @@ class SegmentsClient:
         Args:
             dataset_identifier: The dataset identifier, consisting of the name of the dataset owner followed by the name of the dataset itself. Example: ``jane/flowers``.
             name: The name of the sample.
-            attributes: The sample attributes. Please refer to the `online documentation <https://docs.segments.ai/reference/sample-and-label-types/sample-types>`__.
+            attributes: The sample attributes. Please refer to the `online documentation <https://docs.segments.ai/reference/sample-and-label-types/sample-types>`__. For a ``custom-interface`` dataset, the document your viewer reads, wrapped in :class:`~segments.typing.CustomInterfaceAttributes`.
             metadata: Any sample metadata. Example: ``{'weather': 'sunny', 'camera_id': 3}``.
             priority: Priority in the labeling queue. Samples with higher values will be labeled first. Defaults to ``0``.
             assigned_labeler: The username of the user who should label this sample. Leave empty to not assign a specific labeler. Defaults to :obj:`None`.
@@ -1132,20 +1157,7 @@ class SegmentsClient:
             :exc:`~segments.exceptions.TimeoutError`: If the request times out.
         """
 
-        if isinstance(attributes, get_args(SampleAttributes)):
-            attributes = attributes.model_dump(mode="json", exclude_unset=True)
-        else:
-            try:
-                attributes = (
-                    TypeAdapter(SampleAttributes)
-                    .validate_python(attributes)
-                    .model_dump(mode="json", exclude_unset=True)
-                )
-            except pydantic.ValidationError as e:
-                logger.error(
-                    "Did you use the right sample attributes? Please refer to the online documentation: https://docs.segments.ai/reference/sample-and-label-types/sample-types.",
-                )
-                raise ValidationError(message=str(e), cause=e)
+        attributes = _serialize_attributes(attributes, SampleAttributes, "sample", SAMPLE_TYPES_URL)
 
         payload: Dict[str, Any] = {
             "name": name,
@@ -1204,17 +1216,9 @@ class SegmentsClient:
                 if "name" not in sample or "attributes" not in sample:
                     raise KeyError(f"Please add a name and attributes to your sample: {sample}")
 
-                try:
-                    sample["attributes"] = (
-                        TypeAdapter(SampleAttributes)
-                        .validate_python(sample["attributes"])
-                        .model_dump(mode="json", exclude_unset=True)
-                    )
-                except pydantic.ValidationError as e:
-                    logger.error(
-                        "Did you use the right sample attributes? Please refer to the online documentation: https://docs.segments.ai/reference/sample-and-label-types/sample-types.",
-                    )
-                    raise ValidationError(message=str(e), cause=e)
+                sample["attributes"] = _serialize_attributes(
+                    sample["attributes"], SampleAttributes, "sample", SAMPLE_TYPES_URL
+                )
 
         payload = samples
 
@@ -1231,7 +1235,7 @@ class SegmentsClient:
         self,
         uuid: str,
         name: Optional[str] = None,
-        attributes: Optional[Union[Dict[str, Any], SampleAttributes]] = None,
+        attributes: Optional[Union[Dict[str, Any], SampleAttributes, CustomInterfaceAttributes]] = None,
         metadata: Optional[Dict[str, Any]] = None,
         priority: Optional[float] = None,
         assigned_labeler: Optional[str] = _NOT_ASSIGNED,
@@ -1256,7 +1260,7 @@ class SegmentsClient:
         Args:
             uuid: The sample uuid.
             name: The name of the sample.
-            attributes: The sample attributes. Please refer to the `online documentation <https://docs.segments.ai/reference/sample-and-label-types/sample-types>`__.
+            attributes: The sample attributes. Please refer to the `online documentation <https://docs.segments.ai/reference/sample-and-label-types/sample-types>`__. For a ``custom-interface`` dataset, the document your viewer reads, wrapped in :class:`~segments.typing.CustomInterfaceAttributes`.
             metadata: Any sample metadata. Example: ``{'weather': 'sunny', 'camera_id': 3}``.
             priority: Priority in the labeling queue. Samples with higher values will be labeled first.
             assigned_labeler: The username of the user who should label this sample. Leave empty to not assign a specific labeler.
@@ -1278,22 +1282,7 @@ class SegmentsClient:
             payload["name"] = name
 
         if attributes is not None:
-            if isinstance(attributes, get_args(SampleAttributes)):
-                attributes = attributes.model_dump(mode="json", exclude_unset=True)
-            else:
-                try:
-                    attributes = (
-                        TypeAdapter(SampleAttributes)
-                        .validate_python(attributes)
-                        .model_dump(mode="json", exclude_unset=True)
-                    )
-                except pydantic.ValidationError as e:
-                    logger.error(
-                        "Did you use the right sample attributes? Please refer to the online documentation: https://docs.segments.ai/reference/sample-and-label-types/sample-types.",
-                    )
-                    raise ValidationError(message=str(e), cause=e)
-
-            payload["attributes"] = attributes
+            payload["attributes"] = _serialize_attributes(attributes, SampleAttributes, "sample", SAMPLE_TYPES_URL)
 
         if metadata is not None:
             payload["metadata"] = metadata
@@ -1432,7 +1421,7 @@ class SegmentsClient:
         self,
         sample_uuid: str,
         labelset: str,
-        attributes: Union[Dict[str, Any], LabelAttributes],
+        attributes: Union[Dict[str, Any], LabelAttributes, CustomInterfaceAttributes],
         label_status: LabelStatus = LabelStatus.PRELABELED,
         score: Optional[float] = None,
         enable_compression: bool = True,
@@ -1466,7 +1455,7 @@ class SegmentsClient:
         Args:
             sample_uuid: The sample uuid.
             labelset: The labelset this label belongs to.
-            attributes: The label attributes. Please refer to the `online documentation <https://docs.segments.ai/reference/sample-and-label-types/label-types>`__.
+            attributes: The label attributes. Please refer to the `online documentation <https://docs.segments.ai/reference/sample-and-label-types/label-types>`__. For a ``custom-interface`` dataset, the label document wrapped in :class:`~segments.typing.CustomInterfaceAttributes`.
             label_status: The label status. Defaults to ``PRELABELED``.
             score: The label score. Defaults to :obj:`None`.
             enable_compression: Whether to enable gzip compression for the request. Defaults to :obj:`True`.
@@ -1480,20 +1469,7 @@ class SegmentsClient:
             :exc:`~segments.exceptions.TimeoutError`: If the request times out.
         """
 
-        if isinstance(attributes, get_args(LabelAttributes)):
-            attributes = attributes.model_dump(mode="json", exclude_unset=True)
-        else:
-            try:
-                attributes = (
-                    TypeAdapter(LabelAttributes)
-                    .validate_python(attributes)
-                    .model_dump(mode="json", exclude_unset=True)
-                )
-            except pydantic.ValidationError as e:
-                logger.error(
-                    "Did you use the right label attributes? Please refer to the online documentation: https://docs.segments.ai/reference/sample-and-label-types/label-types.",
-                )
-                raise ValidationError(message=str(e), cause=e)
+        attributes = _serialize_attributes(attributes, LabelAttributes, "label", LABEL_TYPES_URL)
 
         payload: Dict[str, Any] = {
             "label_status": label_status,
@@ -1513,7 +1489,7 @@ class SegmentsClient:
         self,
         sample_uuid: str,
         labelset: str,
-        attributes: Optional[Union[Dict[str, Any], LabelAttributes]] = None,
+        attributes: Optional[Union[Dict[str, Any], LabelAttributes, CustomInterfaceAttributes]] = None,
         label_status: Optional[LabelStatus] = None,
         score: Optional[float] = None,
         enable_compression: bool = True,
@@ -1542,7 +1518,7 @@ class SegmentsClient:
         Args:
             sample_uuid: The sample uuid.
             labelset: The labelset this label belongs to.
-            attributes: The label attributes. Please refer to the `online documentation <https://docs.segments.ai/reference/sample-and-label-types/label-types>`__. Defaults to :obj:`None`.
+            attributes: The label attributes. Please refer to the `online documentation <https://docs.segments.ai/reference/sample-and-label-types/label-types>`__. For a ``custom-interface`` dataset, the label document wrapped in :class:`~segments.typing.CustomInterfaceAttributes`. Defaults to :obj:`None`.
             label_status: The label status. Defaults to :obj:`None`.
             score: The label score. Defaults to :obj:`None`.
             enable_compression: Whether to enable gzip compression for the request. Defaults to :obj:`True`.
@@ -1558,22 +1534,7 @@ class SegmentsClient:
         payload: Dict[str, Any] = {}
 
         if attributes is not None:
-            if isinstance(attributes, get_args(LabelAttributes)):
-                attributes = attributes.model_dump(mode="json", exclude_unset=True)
-            else:
-                try:
-                    attributes = (
-                        TypeAdapter(LabelAttributes)
-                        .validate_python(attributes)
-                        .model_dump(mode="json", exclude_unset=True)
-                    )
-                except pydantic.ValidationError as e:
-                    logger.error(
-                        "Did you use the right label attributes? Please refer to the online documentation: https://docs.segments.ai/reference/sample-and-label-types/label-types.",
-                    )
-                    raise ValidationError(message=str(e), cause=e)
-
-            payload["attributes"] = attributes
+            payload["attributes"] = _serialize_attributes(attributes, LabelAttributes, "label", LABEL_TYPES_URL)
 
         if label_status is not None:
             payload["label_status"] = label_status
@@ -1931,7 +1892,7 @@ class SegmentsClient:
             :exc:`~segments.exceptions.APILimitError`: If the API limit is exceeded.
             :exc:`~segments.exceptions.NotFoundError`: If the dataset is not found.
             :exc:`~segments.exceptions.AlreadyExistsError`: If the release already exists.
-            :exc:`~segments.exceptions.NetworkError`: If the request is not valid or if the server experienced an error.
+            :exc:`~segments.exceptions.NetworkError`: If the request is not valid or if the server experienced an error, or if the dataset is a ``custom-interface`` dataset: read its labels with :meth:`.get_label` instead.
             :exc:`~segments.exceptions.TimeoutError`: If the request times out.
         """
 
