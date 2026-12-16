@@ -28,6 +28,7 @@ task_type_sample_attribute_map = {
     segments_typing.TaskType.POINTCLOUD_VECTOR: segments_typing.PointcloudSampleAttributes,
     segments_typing.TaskType.POINTCLOUD_VECTOR_SEQUENCE: segments_typing.PointcloudSequenceSampleAttributes,
     segments_typing.TaskType.MULTISENSOR_SEQUENCE: segments_typing.MultiSensorSampleAttributes,
+    segments_typing.TaskType.CUSTOM_INTERFACE: segments_typing.CustomInterfaceAttributes,
 }
 
 task_type_label_attribute_map = {
@@ -45,6 +46,7 @@ task_type_label_attribute_map = {
     segments_typing.TaskType.POINTCLOUD_VECTOR: segments_typing.PointcloudVectorLabelAttributes,
     segments_typing.TaskType.POINTCLOUD_VECTOR_SEQUENCE: segments_typing.PointcloudSequenceVectorLabelAttributes,
     segments_typing.TaskType.MULTISENSOR_SEQUENCE: segments_typing.MultiSensorLabelAttributes,
+    segments_typing.TaskType.CUSTOM_INTERFACE: segments_typing.CustomInterfaceAttributes,
 }
 
 
