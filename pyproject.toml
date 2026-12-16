@@ -68,7 +68,7 @@ Homepage = "https://segments.ai/"
 Repository = "https://github.com/segments-ai/segments-ai"
 
 [build-system]
-requires = ["setuptools>=42.0", "wheel"]
+requires = ["setuptools>=77.0"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
