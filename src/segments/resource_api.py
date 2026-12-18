@@ -166,6 +166,7 @@ class Dataset(segments_typing.Dataset, HasClient):
         enable_object_linking: Optional[bool] = None,
         enable_object_link_category_restrictions: Optional[bool] = None,
         enable_extrapolation: Optional[bool] = None,
+        prevent_double_sided_links: Optional[bool] = None,
     ) -> Dataset:
         """Updates the dataset, see :meth:`segments.client.SegmentsClient.update_dataset` for more details.
 
@@ -194,6 +195,7 @@ class Dataset(segments_typing.Dataset, HasClient):
             enable_object_linking: Enable object linking (beta). Defaults to :obj:`None`.
             enable_object_link_category_restrictions: Restrict object linking to the categories allowlisted in each category's ``link_category_restrictions``. Ignored when object linking is disabled. Note that a category with an empty or missing allowlist can then not be linked to anything. Defaults to :obj:`None`.
             enable_extrapolation: Enable linear extrapolation of a 3D cuboid's position past its last keyframe in sequence datasets. Ignored for non-cuboid datasets. Defaults to :obj:`None`, which leaves the dataset's current setting unchanged.
+            prevent_double_sided_links: When object linking is enabled, prevent a link from being created in both directions between two objects (i.e., only one-way links are allowed). Ignored when object linking is disabled. Defaults to :obj:`None`, which leaves the dataset's current setting unchanged.
 
         Raises:
             :exc:`~segments.exceptions.ValidationError`: If validation of the dataset fails.
@@ -228,6 +230,7 @@ class Dataset(segments_typing.Dataset, HasClient):
             enable_object_linking,
             enable_object_link_category_restrictions,
             enable_extrapolation,
+            prevent_double_sided_links,
         )
 
     def get_samples(
