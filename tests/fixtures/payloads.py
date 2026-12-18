@@ -79,6 +79,7 @@ def add_update_dataset_arguments(owner):
         "enable_ratings": True,
         "enable_object_linking": True,
         "enable_object_link_category_restrictions": True,
+        "prevent_double_sided_links": True,
         "organization": owner,
     }
     return arguments

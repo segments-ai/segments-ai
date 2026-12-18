@@ -1333,6 +1333,7 @@ class Dataset(BaseModel):
     enable_object_linking: bool
     enable_object_link_category_restrictions: bool = None
     enable_extrapolation: bool = None
+    prevent_double_sided_links: bool = None
     task_type: TaskType
     # task_readme: str
     label_stats: LabelStats
